@@ -1,0 +1,5 @@
+# The Rust release this project is built and tested with: the stable release
+# of March 2026. rustup reads this file, so `cargo` here uses it.
+[toolchain]
+channel = "1.94.0"
+components = ["clippy", "rustfmt"]

@@ -1,0 +1,7 @@
+[package]
+name = "rusticpie"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+license = "MIT"
+description = "Sends prompts to a local LLM server, such as LM Studio, and manages its models."

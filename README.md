@@ -44,7 +44,7 @@ cargo run --example chat
 | `server_is_up()`            | whether anything listens on `host`                                                                                              |
 | `models()`                  | LM Studio's language models (`GET /api/v1/models`)                                                                              |
 | `model_is_loaded()`         | whether the client's model is loaded                                                                                            |
-| `load_model(parallel)`      | loads it (`POST /api/v1/models/load`) with room for `parallel` replies at once                                                  |
+| `load_model(parallel)`      | loads it (`POST /api/v1/models/load`) with its full context, room for `parallel` replies at once, and its MTP draft head if any |
 
 `models`, `model_is_loaded` and `load_model` need LM Studio 0.4 or newer.
 

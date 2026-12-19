@@ -113,23 +113,7 @@ impl Client {
 
     /// Whether `model` is loaded in memory. Needs LM Studio 0.4 or newer.
     pub fn model_is_loaded(&self) -> Result<bool, Error> {
-        let list = self.model_list()?;
-        let models = models_in(&list);
-
-        let Some(model) = models
-            .iter()
-            .find(|m| model_key(m) == Some(self.model.as_str()))
-        else {
-            let available = models
-                .iter()
-                .filter_map(model_key)
-                .map(String::from)
-                .collect();
-            return Err(Error::UnknownModel {
-                name: self.model.clone(),
-                available,
-            });
-        };
+        let model = self.model_info()?;
         let instances = model
             .get("loaded_instances")
             .and_then(Json::as_array)
@@ -137,20 +121,62 @@ impl Client {
         Ok(!instances.is_empty())
     }
 
-    /// Loads `model` into memory, with room to write `parallel` replies at the same time.
-    /// Large models can take a while.
+    /// Loads `model` into memory, with its full context and room to write
+    /// `parallel` replies at the same time. The context is the most tokens the
+    /// model can read and write at once. Large models can take a while.
+    ///
+    /// Turns on the model's MTP draft head, if it has one: it guesses the next
+    /// tokens and the model checks them, so replies come faster and are just as
+    /// good. LM Studio refuses MTP for a model without one, and versions from
+    /// before MTP refuse the setting. Then the model is loaded without it.
     pub fn load_model(&self, parallel: usize) -> Result<(), Error> {
-        let request = obj([
-            ("model", self.model.as_str().into()),
-            ("parallel", parallel.into()),
-        ]);
-        self.call("POST", "/api/v1/models/load", &request.to_string())?;
+        let full_context = self
+            .model_info()?
+            .get("max_context_length")
+            .and_then(Json::as_i64);
+        let load = |mtp: bool| {
+            let mut request = vec![
+                ("model", self.model.as_str().into()),
+                ("parallel", parallel.into()),
+            ];
+            if let Some(context) = full_context {
+                request.push(("context_length", context.into()));
+            }
+            if mtp {
+                request.push(("speculative_draft_mtp", true.into()));
+            }
+            self.call("POST", "/api/v1/models/load", &obj(request).to_string())
+        };
+        match load(true) {
+            Err(Error::Status { body, .. }) if body.to_lowercase().contains("mtp") => load(false)?,
+            result => result?,
+        };
         Ok(())
     }
 
     /// LM Studio's list of the models it has, downloaded or loaded.
     fn model_list(&self) -> Result<Json, Error> {
         self.call("GET", "/api/v1/models", "")
+    }
+
+    /// What LM Studio's model list says about `model`.
+    fn model_info(&self) -> Result<Json, Error> {
+        let list = self.model_list()?;
+        let models = models_in(&list);
+        let found = models
+            .iter()
+            .find(|m| model_key(m) == Some(self.model.as_str()));
+        match found {
+            Some(model) => Ok(model.clone()),
+            None => Err(Error::UnknownModel {
+                name: self.model.clone(),
+                available: models
+                    .iter()
+                    .filter_map(model_key)
+                    .map(String::from)
+                    .collect(),
+            }),
+        }
     }
 
     /// Sends a chat request to `path` and returns the whole reply.

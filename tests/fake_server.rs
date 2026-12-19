@@ -75,6 +75,14 @@ fn checks_and_loads_the_model() {
     let client = Client::new(&fake_lm_studio(), "test-model");
     assert!(client.server_is_up());
     assert!(!client.model_is_loaded().unwrap());
+    // The fake loads test-model only with its full context and MTP draft head.
+    client.load_model(4).unwrap();
+}
+
+#[test]
+fn loads_a_model_without_a_draft_head_without_mtp() {
+    // The fake refuses MTP for plain-model, as LM Studio does.
+    let client = Client::new(&fake_lm_studio(), "plain-model");
     client.load_model(4).unwrap();
 }
 
@@ -83,7 +91,7 @@ fn unknown_model_lists_the_available_ones() {
     let client = Client::new(&fake_lm_studio(), "no-such-model");
     match client.model_is_loaded() {
         Err(Error::UnknownModel { available, .. }) => {
-            assert_eq!(available, ["test-model", "test-embedder"]);
+            assert_eq!(available, ["test-model", "plain-model", "test-embedder"]);
         }
         other => panic!("expected UnknownModel, got {other:?}"),
     }
@@ -93,7 +101,7 @@ fn unknown_model_lists_the_available_ones() {
 fn lists_only_the_language_models() {
     // The fake also has an embedding model, which can't answer questions.
     let client = Client::new(&fake_lm_studio(), "test-model");
-    assert_eq!(client.models().unwrap(), ["test-model"]);
+    assert_eq!(client.models().unwrap(), ["test-model", "plain-model"]);
 }
 
 #[test]
@@ -130,11 +138,24 @@ fn answer(request: &str) -> (&'static str, &'static str) {
     if request.starts_with("GET /api/v1/models ") {
         (
             "200 OK",
-            r#"{"models":[{"key":"test-model","type":"llm","loaded_instances":[]},
+            r#"{"models":[{"key":"test-model","type":"llm","loaded_instances":[],"max_context_length":32768},
+                          {"key":"plain-model","type":"llm","loaded_instances":[]},
                           {"key":"test-embedder","type":"embedding","loaded_instances":[]}]}"#,
         )
     } else if request.starts_with("POST /api/v1/models/load ")
+        && request.contains(r#""model":"plain-model""#)
+        && request.contains(r#""speculative_draft_mtp":true"#)
+    {
+        (
+            "400 Bad Request",
+            r#"{"error":{"type":"model_load_failed","message":"MTP speculative decoding requires a GGUF model with a bundled supported MTP head."}}"#,
+        )
+    } else if request.starts_with("POST /api/v1/models/load ")
         && request.contains(r#""parallel":4"#)
+        // test-model has an MTP draft head, so it must be loaded with it, and
+        // with its full context.
+        && (request.contains(r#""model":"plain-model""#)
+            || request.contains(r#""context_length":32768,"speculative_draft_mtp":true"#))
     {
         (
             "200 OK",

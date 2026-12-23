@@ -87,11 +87,35 @@ fn loads_a_model_without_a_draft_head_without_mtp() {
 }
 
 #[test]
+fn loads_a_model_with_a_separate_draft_model_without_mtp() {
+    // The fake refuses MTP for splash-model in the words of LM Studio's Splash
+    // engine, which don't mention MTP.
+    let client = Client::new(&fake_lm_studio(), "splash-model");
+    client.load_model(4).unwrap();
+}
+
+#[test]
+fn a_model_that_cannot_be_loaded_is_an_error() {
+    let client = Client::new(&fake_lm_studio(), "huge-model");
+    match client.load_model(4) {
+        Err(Error::Status { body, .. }) => assert!(body.contains("not enough memory")),
+        other => panic!("expected Status, got {other:?}"),
+    }
+}
+
+#[test]
 fn unknown_model_lists_the_available_ones() {
     let client = Client::new(&fake_lm_studio(), "no-such-model");
     match client.model_is_loaded() {
         Err(Error::UnknownModel { available, .. }) => {
-            assert_eq!(available, ["test-model", "plain-model", "test-embedder"]);
+            let models = [
+                "test-model",
+                "plain-model",
+                "splash-model",
+                "huge-model",
+                "test-embedder",
+            ];
+            assert_eq!(available, models);
         }
         other => panic!("expected UnknownModel, got {other:?}"),
     }
@@ -101,7 +125,8 @@ fn unknown_model_lists_the_available_ones() {
 fn lists_only_the_language_models() {
     // The fake also has an embedding model, which can't answer questions.
     let client = Client::new(&fake_lm_studio(), "test-model");
-    assert_eq!(client.models().unwrap(), ["test-model", "plain-model"]);
+    let models = ["test-model", "plain-model", "splash-model", "huge-model"];
+    assert_eq!(client.models().unwrap(), models);
 }
 
 #[test]
@@ -140,6 +165,8 @@ fn answer(request: &str) -> (&'static str, &'static str) {
             "200 OK",
             r#"{"models":[{"key":"test-model","type":"llm","loaded_instances":[],"max_context_length":32768},
                           {"key":"plain-model","type":"llm","loaded_instances":[]},
+                          {"key":"splash-model","type":"llm","loaded_instances":[]},
+                          {"key":"huge-model","type":"llm","loaded_instances":[]},
                           {"key":"test-embedder","type":"embedding","loaded_instances":[]}]}"#,
         )
     } else if request.starts_with("POST /api/v1/models/load ")
@@ -151,10 +178,26 @@ fn answer(request: &str) -> (&'static str, &'static str) {
             r#"{"error":{"type":"model_load_failed","message":"MTP speculative decoding requires a GGUF model with a bundled supported MTP head."}}"#,
         )
     } else if request.starts_with("POST /api/v1/models/load ")
+        && request.contains(r#""model":"splash-model""#)
+        && request.contains(r#""speculative_draft_mtp":true"#)
+    {
+        (
+            "500 Internal Server Error",
+            r#"{"error":{"type":"model_load_failed","message":"Splash GGUF/MLX targets require DFlash with a selected draft model."}}"#,
+        )
+    } else if request.starts_with("POST /api/v1/models/load ")
+        && request.contains(r#""model":"huge-model""#)
+    {
+        (
+            "500 Internal Server Error",
+            r#"{"error":{"type":"model_load_failed","message":"There is not enough memory."}}"#,
+        )
+    } else if request.starts_with("POST /api/v1/models/load ")
         && request.contains(r#""parallel":4"#)
         // test-model has an MTP draft head, so it must be loaded with it, and
         // with its full context.
         && (request.contains(r#""model":"plain-model""#)
+            || request.contains(r#""model":"splash-model""#)
             || request.contains(r#""context_length":32768,"speculative_draft_mtp":true"#))
     {
         (

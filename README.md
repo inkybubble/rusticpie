@@ -46,7 +46,10 @@ cargo run --example chat
 | `model_is_loaded()`         | whether the client's model is loaded                                                                                            |
 | `load_model(parallel)`      | loads it (`POST /api/v1/models/load`) with its full context, room for `parallel` replies at once, and its MTP draft head if any |
 
-`models`, `model_is_loaded` and `load_model` need LM Studio 0.4 or newer.
+`models`, `model_is_loaded` and `load_model` need LM Studio 0.4 or newer. If LM
+Studio refuses MTP, `load_model` loads the model without it. That happens with a
+model that has no draft head, and with an engine that uses a separate draft
+model, such as Splash.
 
 ## Stats
 
@@ -82,9 +85,9 @@ library and the files before it.
 |    3 | `src/error.rs`         |    46 | the `Error` enum, and a message for each kind of problem                                        |
 |    4 | `src/json.rs`          |   406 | the `Json` value, `obj`, readers such as `get` and `as_str`, the printer and a parser           |
 |    5 | `src/http.rs`          |    76 | private. `send` writes one HTTP/1.0 request, reads the whole reply and checks the status        |
-|    6 | `src/client.rs`        |   235 | `Client`: `chat` and `chat_full` call `send_chat`, which calls `call`. Then the model functions |
+|    6 | `src/client.rs`        |   269 | `Client`: `chat` and `chat_full` call `send_chat`, which calls `call`. Then the model functions |
 |    7 | `examples/chat.rs`     |    22 | a complete program                                                                              |
-|    8 | `tests/fake_server.rs` |   198 | the tests, then the fake LM Studio they run against                                             |
+|    8 | `tests/fake_server.rs` |   262 | the tests, then the fake LM Studio they run against                                             |
 
 ## Tests
 

@@ -127,8 +127,9 @@ impl Client {
     ///
     /// Turns on the model's MTP draft head, if it has one: it guesses the next
     /// tokens and the model checks them, so replies come faster and are just as
-    /// good. LM Studio refuses MTP for a model without one, and versions from
-    /// before MTP refuse the setting. Then the model is loaded without it.
+    /// good. LM Studio refuses MTP for a model without one, and for an engine
+    /// that drafts with a separate model, such as Splash. Versions from before
+    /// MTP refuse the setting. Then the model is loaded without it.
     pub fn load_model(&self, parallel: usize) -> Result<(), Error> {
         let full_context = self
             .model_info()?
@@ -148,7 +149,7 @@ impl Client {
             self.call("POST", "/api/v1/models/load", &obj(request).to_string())
         };
         match load(true) {
-            Err(Error::Status { body, .. }) if body.to_lowercase().contains("mtp") => load(false)?,
+            Err(Error::Status { body, .. }) if is_about_drafting(&body) => load(false)?,
             result => result?,
         };
         Ok(())
@@ -246,6 +247,13 @@ fn stats_in(reply: &Json, seconds: f64) -> Option<Stats> {
         answer_tokens: usage.get("completion_tokens")?.as_i64()?,
         decode_seconds: stats.get("generation_time")?.as_f64()?,
     })
+}
+
+/// Whether an error from LM Studio is about drafting: guessing the next tokens,
+/// with an MTP draft head or with a separate draft model.
+fn is_about_drafting(error: &str) -> bool {
+    let error = error.to_lowercase();
+    error.contains("mtp") || error.contains("draft")
 }
 
 /// The models in LM Studio's model list, or none if the list has no `models`.
